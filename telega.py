@@ -2,7 +2,7 @@ import asyncio
 import aiohttp
 import pandas as pd
 import matplotlib
-matplotlib.use("Agg")  # чтобы графики работали на macOS / сервере
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import seaborn as sns
 import io
@@ -17,7 +17,6 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums.parse_mode import ParseMode
 from aiogram.types import ReplyKeyboardMarkup, KeyboardButton
 
-
 logging.basicConfig(level=logging.INFO)
 load_dotenv()
 
@@ -27,51 +26,32 @@ bot = Bot(
 )
 dp = Dispatcher()
 
-# --- Главное меню ---
-main_menu = ReplyKeyboardMarkup(
-    keyboard=[
-        [KeyboardButton(text="/search")],
-    ],
-    resize_keyboard=True
-)
-
+# --- /start ---
 @dp.message(Command("start"))
 async def start(message: types.Message):
     text = (
-        "👋 Привет! Я бот для аналитики Wildberries.\n\n"
-        "<b>Что я умею:</b>\n"
-        "• искать товары по запросу\n"
-        "• собирать данные о брендах, ценах, рейтингах\n"
-        "• строить графики и визуализации\n"
-        "• формировать CSV‑файлы с результатами\n\n"
-        "<b>Как пользоваться:</b>\n"
-        "Нажми кнопку <code>/search</code> или введи команду вручную.\n"
-        "Например:\n"
-        "• /search смартфон\n"
-        "• /search клавиатура\n"
-        "• /search наушники\n\n"
-        "Готов начать анализ!"
+"👋 Привет! Я бот для аналитики Wildberries.\n\n" 
+"<b>Что я умею:</b>\n" "• искать товары по запросу\n" 
+"• собирать данные о брендах, ценах, рейтингах\n" 
+"• строить графики и визуализации\n" 
+"• формировать CSV‑файлы\n\n" 
+"<b>Как пользоваться:</b>\n" 
+"Просто введи название товара, например:\n" 
+"• смартфон\n" 
+"• клавиатура\n" 
+"• наушники\n\n" 
     )
-    await message.answer(text, reply_markup=main_menu)
+    await message.answer(text)
 
+# --- Функция поиска (НЕ хэндлер!) ---
+async def search_wb(message: types.Message, query: str):
 
-@dp.message(Command("search"))
-async def search_wb(message: types.Message):
-    parts = message.text.split(" ", 1)
-    if len(parts) < 2:
-        await message.answer("Используй: <b>/search смартфон</b>")
-        return
-
-    query = parts[1].strip()
     await message.answer(f"🔍 Ищу товары по запросу: <b>{query}</b>")
-
 
     WB_URL = "https://search.wb.ru/exactmatch/ru/common/v18/search"
     HEADERS = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                      "AppleWebKit/537.36 (KHTML, like Gecko) "
-                      "Chrome/118.0.5993.117 Safari/537.36",
-        "Accept": "application/json,text/javascript,*/*;q=0.01",
+        "User-Agent": "Mozilla/5.0",
+        "Accept": "application/json",
         "Referer": "https://www.wildberries.ru/"
     }
     params = {
@@ -90,14 +70,9 @@ async def search_wb(message: types.Message):
         async with aiohttp.ClientSession(headers=HEADERS) as session:
             async with session.get(WB_URL, params=params) as resp:
                 if resp.status != 200:
-                    await message.answer(f"❌ Ошибка при запросе к Wildberries: {resp.status}")
+                    await message.answer(f"❌ Ошибка Wildberries: {resp.status}")
                     return
-                text = await resp.text()
-                try:
-                    data = json.loads(text)
-                except Exception:
-                    await message.answer("❌ Не удалось разобрать данные от Wildberries")
-                    return
+                data = json.loads(await resp.text())
     except Exception as e:
         await message.answer(f"❌ Ошибка при запросе: {e}")
         return
@@ -122,33 +97,27 @@ async def search_wb(message: types.Message):
     df = pd.DataFrame(items)
 
     info_text = (
-    "🤖 <b>Аналитика Wildberries готова!</b>\n\n"
-    "Вот что сделал бот:\n"
-    "• Выполнил поиск по запросу: <b>{}</b>\n"
-    "• Получил данные с Wildberries\n"
-    "• Обработал {} товаров\n"
-    "• Построил 3 аналитических графика\n"
-    "• Сформировал CSV‑файл с результатами\n\n"
-    "📊 Ниже — визуализация данных."
-    ).format(query, len(df))
-
+        "🤖 <b>Аналитика Wildberries готова!</b>\n\n"
+        f"• Запрос: <b>{query}</b>\n"
+        f"• Найдено товаров: <b>{len(df)}</b>\n"
+        "• Построено 3 графика\n"
+        "• Сформирован CSV‑файл\n\n"
+        "📊 Ниже — визуализация данных."
+    )
     await message.answer(info_text)
 
-
-    # --- График 1: распределение цен ---
-    plt.figure(figsize=(10, 8))
+    # --- График 1 ---
+    plt.figure(figsize=(12, 10))
     sns.histplot(df["price"], bins=20, kde=True)
     plt.title("Распределение цен")
-    plt.xlabel("Цена, ₽")
-    plt.ylabel("Количество")
     buf1 = io.BytesIO()
     plt.savefig(buf1, format="png")
     buf1.seek(0)
     plt.close()
 
-    # --- График 2: топ-10 брендов по количеству ---
+    # --- График 2 ---
     top_brands = df["brand"].value_counts().head(10)
-    plt.figure(figsize=(10, 8))
+    plt.figure(figsize=(12, 10))
     sns.barplot(x=top_brands.index, y=top_brands.values)
     plt.xticks(rotation=45)
     plt.title("Топ-10 брендов по количеству")
@@ -157,9 +126,9 @@ async def search_wb(message: types.Message):
     buf2.seek(0)
     plt.close()
 
-    # --- График 3: топ-10 брендов по средней цене ---
+    # --- График 3 ---
     brand_price = df.groupby("brand")["price"].mean().sort_values(ascending=False).head(10)
-    plt.figure(figsize=(10, 8))
+    plt.figure(figsize=(12, 10))
     sns.barplot(x=brand_price.index, y=brand_price.values)
     plt.xticks(rotation=45)
     plt.title("Топ-10 брендов по средней цене")
@@ -168,20 +137,43 @@ async def search_wb(message: types.Message):
     buf3.seek(0)
     plt.close()
 
-    # --- Сохранение и отправка CSV ---
+    # --- CSV ---
     csv_buffer = io.BytesIO()
     df.to_csv(csv_buffer, index=False, encoding="utf-8-sig")
     csv_buffer.seek(0)
 
     await message.answer_document(
-    types.BufferedInputFile(csv_buffer.getvalue(), filename=f"wb_{query}.csv")
+        types.BufferedInputFile(csv_buffer.getvalue(), filename=f"wb_{query}.csv")
     )
 
-    # Отправляем графики
+    # --- Отправка графиков ---
     await message.answer_photo(types.BufferedInputFile(buf1.getvalue(), filename="prices.png"))
     await message.answer_photo(types.BufferedInputFile(buf2.getvalue(), filename="brands_count.png"))
     await message.answer_photo(types.BufferedInputFile(buf3.getvalue(), filename="brands_price.png"))
 
+# --- Обработчик команды /search ---
+@dp.message(Command("search"))
+async def cmd_search(message: types.Message):
+    parts = message.text.split(" ", 1)
+    query = parts[1].strip() if len(parts) > 1 else ""
+
+    if not query:
+        await message.answer("Введите название товара, например: <b>смартфон</b>")
+        return
+
+    await search_wb(message, query)
+
+# --- Обработчик обычного текста ---
+@dp.message()
+async def handle_plain_text(message: types.Message):
+    text = message.text.strip()
+
+    if text.startswith("/"):
+        return
+
+    await search_wb(message, text)
+
+# --- Запуск ---
 async def main():
     await bot.delete_webhook(drop_pending_updates=True)
     await dp.start_polling(bot)
