@@ -31,7 +31,6 @@ dp = Dispatcher()
 main_menu = ReplyKeyboardMarkup(
     keyboard=[
         [KeyboardButton(text="/search")],
-        [KeyboardButton(text="/help")],
     ],
     resize_keyboard=True
 )
@@ -55,17 +54,6 @@ async def start(message: types.Message):
     )
     await message.answer(text, reply_markup=main_menu)
 
-@dp.message(Command("help"))
-async def help_cmd(message: types.Message):
-    text = (
-        "🛠 <b>Помощь по боту</b>\n\n"
-        "Доступные команды:\n"
-        "• /search &lt;товар&gt; — поиск и аналитика\n"
-        "• /help — справка\n\n"
-        "Пример:\n"
-        "/search ноутбук"
-    )
-    await message.answer(text)
 
 @dp.message(Command("search"))
 async def search_wb(message: types.Message):
