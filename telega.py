@@ -9,6 +9,7 @@ import io
 import os
 import json
 import logging
+import random
 
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, types
@@ -30,11 +31,11 @@ dp = Dispatcher()
 @dp.message(Command("start"))
 async def start(message: types.Message):
     text = (
-"👋 Привет! Я бот для аналитики Wildberries.\n\n" 
+"👋 Привет! Я бот для аналитики товаров на Wildberries.\n\n" 
 "<b>Что я умею:</b>\n" "• искать товары по запросу\n" 
 "• собирать данные о брендах, ценах, рейтингах\n" 
 "• строить графики и визуализации\n" 
-"• формировать CSV‑файлы\n\n" 
+"• формировать Excel‑файлы с информацией о товарах\n\n" 
 "<b>Как пользоваться:</b>\n" 
 "Просто введи название товара, например:\n" 
 "• смартфон\n" 
@@ -43,14 +44,19 @@ async def start(message: types.Message):
     )
     await message.answer(text)
 
-# --- Функция поиска (НЕ хэндлер!) ---
+# --- Функция поиска ---
 async def search_wb(message: types.Message, query: str):
 
     await message.answer(f"🔍 Ищу товары по запросу: <b>{query}</b>")
 
     WB_URL = "https://search.wb.ru/exactmatch/ru/common/v18/search"
+    USER_AGENTS = [ "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", 
+                   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", 
+                   "Mozilla/5.0 (X11; Linux x86_64)", 
+                   "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X)", 
+                   "Mozilla/5.0 (iPad; CPU OS 14_0 like Mac OS X)" ]
     HEADERS = {
-        "User-Agent": "Mozilla/5.0",
+        "User-Agent": random.choice(USER_AGENTS),
         "Accept": "application/json",
         "Referer": "https://www.wildberries.ru/"
     }
@@ -66,13 +72,33 @@ async def search_wb(message: types.Message, query: str):
         "spp": 30
     }
 
+    await asyncio.sleep(random.uniform(0.8, 1.5))
+    
     try:
         async with aiohttp.ClientSession(headers=HEADERS) as session:
-            async with session.get(WB_URL, params=params) as resp:
-                if resp.status != 200:
-                    await message.answer(f"❌ Ошибка Wildberries: {resp.status}")
-                    return
-                data = json.loads(await resp.text())
+
+        #  Повторяем запрос до 3 раз при ошибке 429
+            for attempt in range(3):
+                async with session.get(WB_URL, params=params) as resp:
+
+                # Если WB вернул 429 — ждём и пробуем снова
+                    if resp.status == 429:
+                        await asyncio.sleep(1 + attempt)  # 1 сек → 2 сек → 3 сек
+                        continue
+
+                # Если другая ошибка
+                    if resp.status != 200:
+                        await message.answer(f"❌ Ошибка Wildberries: {resp.status}")
+                        return
+
+                # Если всё хорошо — читаем данные и выходим из цикла
+                    data = json.loads(await resp.text())
+                    break
+            else:
+            # Если 3 попытки не помогли
+                await message.answer("❌ Wildberries временно блокирует запросы (429). Попробуйте позже.")
+                return
+
     except Exception as e:
         await message.answer(f"❌ Ошибка при запросе: {e}")
         return
@@ -97,17 +123,17 @@ async def search_wb(message: types.Message, query: str):
     df = pd.DataFrame(items)
 
     info_text = (
-        "🤖 <b>Аналитика Wildberries готова!</b>\n\n"
+        "🤖 <b>Аналитика товаров на Wildberries готова!</b>\n\n"
         f"• Запрос: <b>{query}</b>\n"
         f"• Найдено товаров: <b>{len(df)}</b>\n"
         "• Построено 3 графика\n"
-        "• Сформирован CSV‑файл\n\n"
+        "• Сформирован Excel‑файл\n\n"
         "📊 Ниже — визуализация данных."
     )
     await message.answer(info_text)
 
     # --- График 1 ---
-    plt.figure(figsize=(12, 10))
+    plt.figure(figsize=(14, 12))
     sns.histplot(df["price"], bins=20, kde=True)
     plt.title("Распределение цен")
     buf1 = io.BytesIO()
@@ -117,10 +143,10 @@ async def search_wb(message: types.Message, query: str):
 
     # --- График 2 ---
     top_brands = df["brand"].value_counts().head(10)
-    plt.figure(figsize=(12, 10))
+    plt.figure(figsize=(14, 12))
     sns.barplot(x=top_brands.index, y=top_brands.values)
     plt.xticks(rotation=45)
-    plt.title("Топ-10 брендов по количеству")
+    plt.title("Самые популярные товары")
     buf2 = io.BytesIO()
     plt.savefig(buf2, format="png")
     buf2.seek(0)
@@ -128,10 +154,10 @@ async def search_wb(message: types.Message, query: str):
 
     # --- График 3 ---
     brand_price = df.groupby("brand")["price"].mean().sort_values(ascending=False).head(10)
-    plt.figure(figsize=(12, 10))
+    plt.figure(figsize=(14, 12))
     sns.barplot(x=brand_price.index, y=brand_price.values)
     plt.xticks(rotation=45)
-    plt.title("Топ-10 брендов по средней цене")
+    plt.title("Самые дорогие товары")
     buf3 = io.BytesIO()
     plt.savefig(buf3, format="png")
     buf3.seek(0)
